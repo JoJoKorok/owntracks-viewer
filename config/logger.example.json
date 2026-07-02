@@ -1,0 +1,8 @@
+{
+  "host": "your-broker.example.com",
+  "port": 8883,
+  "username": "owntracks-user",
+  "password": "replace-me",
+  "client_id": "oracle-owntracks-logger",
+  "topic": "owntracks/#"
+}

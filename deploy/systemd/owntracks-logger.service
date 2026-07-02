@@ -1,0 +1,16 @@
+[Unit]
+Description=OwnTracks no-install MQTT logger
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=opc
+WorkingDirectory=/home/opc/owntracks-viewer
+EnvironmentFile=-/etc/owntracks-viewer/logger.env
+ExecStart=/usr/bin/python3 -m owntracks_viewer.mqtt_logger
+Restart=always
+RestartSec=15
+
+[Install]
+WantedBy=multi-user.target

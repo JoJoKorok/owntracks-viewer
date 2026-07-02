@@ -1,0 +1,32 @@
+__pycache__/
+*.py[cod]
+
+# Local secrets and machine-specific config
+.env
+*.env
+*.local
+auth.json
+config.json
+*.pem
+*.key
+*.crt
+*.csr
+
+# OwnTracks runtime data
+logs/
+history_results/
+*.jsonl
+*.jsonl.gz
+
+# Export/scratch material from the original server
+backups/
+old_code/
+src/opc/
+*.backup*
+*.before-*
+
+# Build artifacts
+.tmp/
+history_search_c
+*.o
+*.exe

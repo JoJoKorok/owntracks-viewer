@@ -1,0 +1,16 @@
+[Unit]
+Description=OwnTracks lightweight viewer
+After=network-online.target owntracks-logger.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=opc
+WorkingDirectory=/home/opc/owntracks-viewer
+EnvironmentFile=-/etc/owntracks-viewer/viewer.env
+ExecStart=/usr/bin/python3 -m owntracks_viewer.server
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

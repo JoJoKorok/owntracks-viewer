@@ -1,0 +1,34 @@
+services:
+  - type: web
+    name: owntracks-viewer
+    runtime: python
+    buildCommand: python -m compileall owntracks_viewer
+    startCommand: python -m owntracks_viewer.combined
+    healthCheckPath: /healthz
+    disk:
+      name: owntracks-data
+      mountPath: /data
+      sizeGB: 1
+    envVars:
+      - key: OT_LOG_DIR
+        value: /data/logs
+      - key: OT_HISTORY_RESULTS_DIR
+        value: /data/history_results
+      - key: OT_VIEWER_TLS
+        value: "false"
+      - key: OT_VIEWER_USERNAME
+        sync: false
+      - key: OT_VIEWER_PASSWORD
+        sync: false
+      - key: OT_MQTT_HOST
+        sync: false
+      - key: OT_MQTT_PORT
+        value: "8883"
+      - key: OT_MQTT_USERNAME
+        sync: false
+      - key: OT_MQTT_PASSWORD
+        sync: false
+      - key: OT_MQTT_CLIENT_ID
+        value: render-owntracks-logger
+      - key: OT_MQTT_TOPIC
+        value: owntracks/#
