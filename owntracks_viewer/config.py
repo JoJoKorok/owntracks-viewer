@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -51,6 +52,10 @@ AUTH_FILE = env_path("OT_VIEWER_AUTH_FILE", str(BASE_DIR / "auth.json"))
 HISTORY_RESULTS_DIR = env_path(
     "OT_HISTORY_RESULTS_DIR",
     str(BASE_DIR / "history_results"),
+)
+FALLBACK_DATA_DIR = env_path(
+    "OT_FALLBACK_DATA_DIR",
+    str(Path(tempfile.gettempdir()) / "owntracks-viewer"),
 )
 
 VIEWER_HOST = env("OT_VIEWER_HOST", "0.0.0.0") or "0.0.0.0"
@@ -121,3 +126,36 @@ def load_mqtt_config() -> MqttConfig:
         client_id=str(values["client_id"]),
         topic=str(values["topic"]),
     )
+
+
+def _is_writable_dir(path: Path) -> bool:
+    try:
+        path.mkdir(parents=True, exist_ok=True)
+        probe = path / ".write-test"
+        probe.write_text("ok", encoding="utf-8")
+        probe.unlink(missing_ok=True)
+        return True
+    except OSError:
+        return False
+
+
+def writable_dir(path: Path, fallback_name: str) -> Path:
+    if _is_writable_dir(path):
+        return path
+
+    fallback = FALLBACK_DATA_DIR / fallback_name
+    if _is_writable_dir(fallback):
+        print(
+            f"Warning: {path} is not writable; using {fallback} instead.",
+            flush=True,
+        )
+        return fallback
+
+    raise RuntimeError(f"Neither {path} nor {fallback} is writable.")
+
+
+def ensure_runtime_dirs() -> None:
+    global LOG_DIR, HISTORY_RESULTS_DIR
+
+    LOG_DIR = writable_dir(LOG_DIR, "logs")
+    HISTORY_RESULTS_DIR = writable_dir(HISTORY_RESULTS_DIR, "history_results")

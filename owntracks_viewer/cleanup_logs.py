@@ -19,7 +19,7 @@ def compress_file(path) -> None:
 
 
 def main() -> None:
-    config.LOG_DIR.mkdir(parents=True, exist_ok=True)
+    config.ensure_runtime_dirs()
     now = time.time()
 
     for path in config.LOG_DIR.glob("*.jsonl"):

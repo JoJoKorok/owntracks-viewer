@@ -73,6 +73,8 @@ The viewer defaults to `https://SERVER_IP:8787/` when `OT_VIEWER_TLS=true`.
 
 Render is not a standalone secret manager for a process running on Oracle. Render environment variables and secret files are available to services running on Render. This repo is wired so the same env variable names work in Render and in Oracle systemd env files.
 
+Every deployer must provide their own MQTT broker settings. The project intentionally does not include a broker hostname, username, or password in source control. Use `.env.example` as the list of required values.
+
 The included `render.yaml` runs the MQTT logger and web viewer in one Render web service so they can share one persistent disk at `/data`. When creating the Blueprint, Render prompts for every `sync: false` value:
 
 - `OT_VIEWER_USERNAME`
@@ -82,6 +84,40 @@ The included `render.yaml` runs the MQTT logger and web viewer in one Render web
 - `OT_MQTT_PASSWORD`
 
 Render terminates HTTPS at the platform edge, so the Blueprint sets `OT_VIEWER_TLS=false`.
+
+If you create a Render web service manually instead of using the Blueprint, use:
+
+```text
+Build Command: python -m compileall owntracks_viewer
+Start Command: python -m owntracks_viewer.combined
+Health Check Path: /healthz
+```
+
+Set these environment variables:
+
+```text
+OT_VIEWER_USERNAME=your-viewer-username
+OT_VIEWER_PASSWORD=your-viewer-password
+OT_MQTT_HOST=your-broker-hostname
+OT_MQTT_PORT=8883
+OT_MQTT_USERNAME=your-broker-username
+OT_MQTT_PASSWORD=your-broker-password
+OT_MQTT_CLIENT_ID=render-owntracks-logger
+OT_MQTT_TOPIC=owntracks/#
+OT_VIEWER_TLS=false
+OT_LOG_DIR=/data/logs
+OT_HISTORY_RESULTS_DIR=/data/history_results
+```
+
+Add a persistent disk if you want logs/history to survive restarts:
+
+```text
+Disk name: owntracks-data
+Mount path: /data
+Size: 1 GB
+```
+
+Without a disk mounted at `/data`, the app falls back to `/tmp/owntracks-viewer` so the health check and viewer still start, but stored logs are temporary.
 
 ## Useful Commands
 

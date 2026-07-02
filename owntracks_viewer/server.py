@@ -591,8 +591,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def make_server() -> ThreadingHTTPServer:
-    config.LOG_DIR.mkdir(parents=True, exist_ok=True)
-    config.HISTORY_RESULTS_DIR.mkdir(parents=True, exist_ok=True)
+    config.ensure_runtime_dirs()
     server = ThreadingHTTPServer((config.VIEWER_HOST, config.VIEWER_PORT), Handler)
 
     if config.VIEWER_TLS:

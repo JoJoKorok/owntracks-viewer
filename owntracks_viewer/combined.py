@@ -9,10 +9,11 @@ from __future__ import annotations
 
 import threading
 
-from . import mqtt_logger, server
+from . import config, mqtt_logger, server
 
 
 def main() -> None:
+    config.ensure_runtime_dirs()
     logger_thread = threading.Thread(target=mqtt_logger.main, name="mqtt-logger", daemon=True)
     logger_thread.start()
     server.main()

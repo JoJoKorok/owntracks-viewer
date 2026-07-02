@@ -163,6 +163,7 @@ def connect_and_loop(mqtt: config.MqttConfig) -> None:
 
 
 def main() -> None:
+    config.ensure_runtime_dirs()
     mqtt = config.load_mqtt_config()
     while True:
         try:

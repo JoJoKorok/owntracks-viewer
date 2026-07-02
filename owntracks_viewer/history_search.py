@@ -179,6 +179,7 @@ def process_stop_detection(
 
 
 def run_search(device: str, start_text: str, end_text: str, job: str | None = None) -> dict[str, Any]:
+    config.ensure_runtime_dirs()
     start = parse_dt(start_text)
     end = parse_dt(end_text)
 
