@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 import tempfile
+import uuid
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -131,7 +132,7 @@ def load_mqtt_config() -> MqttConfig:
 def _is_writable_dir(path: Path) -> bool:
     try:
         path.mkdir(parents=True, exist_ok=True)
-        probe = path / ".write-test"
+        probe = path / f".write-test-{os.getpid()}-{uuid.uuid4().hex}"
         probe.write_text("ok", encoding="utf-8")
         probe.unlink(missing_ok=True)
         return True
@@ -159,3 +160,5 @@ def ensure_runtime_dirs() -> None:
 
     LOG_DIR = writable_dir(LOG_DIR, "logs")
     HISTORY_RESULTS_DIR = writable_dir(HISTORY_RESULTS_DIR, "history_results")
+
+
