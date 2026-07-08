@@ -156,60 +156,40 @@ def storage_status() -> dict[str, float | int]:
     }
 
 
-def bounds_for(points: list[dict]) -> tuple[float, float, float, float]:
-    lats = [float(point["lat"]) for point in points]
-    lons = [float(point["lon"]) for point in points]
-    min_lat, max_lat = min(lats), max(lats)
-    min_lon, max_lon = min(lons), max(lons)
-
-    if min_lat == max_lat:
-        min_lat -= 0.005
-        max_lat += 0.005
-    if min_lon == max_lon:
-        min_lon -= 0.005
-        max_lon += 0.005
-
-    pad_lat = (max_lat - min_lat) * 0.08
-    pad_lon = (max_lon - min_lon) * 0.08
-    return min_lat - pad_lat, max_lat + pad_lat, min_lon - pad_lon, max_lon + pad_lon
-
-
-def project(point: dict, bounds, width: int, height: int) -> tuple[float, float]:
-    min_lat, max_lat, min_lon, max_lon = bounds
-    lat = float(point["lat"])
-    lon = float(point["lon"])
-    x = (lon - min_lon) / (max_lon - min_lon) * width
-    y = (max_lat - lat) / (max_lat - min_lat) * height
-    return x, y
+def render_map_payload(data: dict) -> str:
+    return html.escape(json.dumps(data, ensure_ascii=False), quote=True)
 
 
 def render_latest_svg(points: list[dict]) -> str:
     if not points:
         return "<div class='empty-map'>No recent coordinates</div>"
 
-    width, height = 1000, 430
-    bounds = bounds_for(points)
-    markers = []
-
+    map_points = []
     for point in points:
-        x, y = project(point, bounds, width, height)
-        color = point.get("color", "#2563eb")
-        name = html.escape(str(point.get("name", "device")))
-        markers.append(
-            f"<g><circle cx='{x:.1f}' cy='{y:.1f}' r='10' fill='{color}' />"
-            f"<circle cx='{x:.1f}' cy='{y:.1f}' r='18' fill='{color}' opacity='.16' />"
-            f"<text x='{min(x + 16, width - 160):.1f}' y='{max(y - 12, 24):.1f}'>{name}</text></g>"
+        map_points.append(
+            {
+                "lat": point.get("lat"),
+                "lon": point.get("lon"),
+                "name": point.get("name", "device"),
+                "color": point.get("color", "#2563eb"),
+                "time": point.get("time", ""),
+                "ago": point.get("ago", ""),
+            }
         )
 
+    payload = render_map_payload({"kind": "latest", "points": map_points})
     return (
-        "<svg class='map-svg' viewBox='0 0 1000 430' role='img' "
-        "aria-label='Latest OwnTracks positions'>"
-        "<rect width='1000' height='430' fill='#eef2f7' />"
-        "<path d='M0 86H1000M0 172H1000M0 258H1000M0 344H1000"
-        "M200 0V430M400 0V430M600 0V430M800 0V430' "
-        "stroke='#d8dee8' stroke-width='1' />"
-        + "".join(markers)
-        + "</svg>"
+        "<div class='ot-map' tabindex='0' role='application' "
+        "aria-label='Interactive latest OwnTracks map' "
+        "style='--map-height: 430px;' data-map='" + payload + "'>"
+        "<div class='map-tiles' aria-hidden='true'></div>"
+        "<svg class='map-overlay' aria-hidden='true'></svg>"
+        "<div class='map-controls' aria-label='Map zoom controls'>"
+        "<button type='button' data-map-zoom='in' title='Zoom in' aria-label='Zoom in'>+</button>"
+        "<button type='button' data-map-zoom='out' title='Zoom out' aria-label='Zoom out'>-</button>"
+        "</div>"
+        "<div class='map-credit'><a href='https://www.openstreetmap.org/copyright' target='_blank' rel='noreferrer'>Map data &copy; OpenStreetMap contributors</a></div>"
+        "</div>"
     )
 
 
@@ -218,43 +198,302 @@ def render_route_svg(points: list[dict], stops: list[dict]) -> str:
     if not all_points:
         return "<div class='empty-map'>No points in range</div>"
 
-    width, height = 1000, 520
-    bounds = bounds_for(all_points)
-    polyline = " ".join(
-        f"{x:.1f},{y:.1f}" for x, y in (project(point, bounds, width, height) for point in points)
+    payload = render_map_payload(
+        {
+            "kind": "route",
+            "points": points,
+            "stops": stops,
+        }
     )
-
-    stop_nodes = []
-    for stop in stops:
-        x, y = project(stop, bounds, width, height)
-        stop_nodes.append(
-            f"<g><circle cx='{x:.1f}' cy='{y:.1f}' r='22' fill='#dc2626' opacity='.16' />"
-            f"<circle cx='{x:.1f}' cy='{y:.1f}' r='6' fill='#dc2626' />"
-            f"<title>{html.escape(str(stop.get('duration_minutes', 0)))} minutes</title></g>"
-        )
-
-    endpoint_nodes = ""
-    if points:
-        sx, sy = project(points[0], bounds, width, height)
-        ex, ey = project(points[-1], bounds, width, height)
-        endpoint_nodes = (
-            f"<circle cx='{sx:.1f}' cy='{sy:.1f}' r='8' fill='#16a34a'><title>Start</title></circle>"
-            f"<circle cx='{ex:.1f}' cy='{ey:.1f}' r='8' fill='#dc2626'><title>End</title></circle>"
-        )
-
     return (
-        "<svg class='map-svg route' viewBox='0 0 1000 520' role='img' "
-        "aria-label='OwnTracks route history'>"
-        "<rect width='1000' height='520' fill='#eef2f7' />"
-        "<path d='M0 104H1000M0 208H1000M0 312H1000M0 416H1000"
-        "M200 0V520M400 0V520M600 0V520M800 0V520' "
-        "stroke='#d8dee8' stroke-width='1' />"
-        f"<polyline points='{polyline}' fill='none' stroke='#2563eb' stroke-width='4' "
-        "stroke-linecap='round' stroke-linejoin='round' />"
-        + "".join(stop_nodes)
-        + endpoint_nodes
-        + "</svg>"
+        "<div class='ot-map' tabindex='0' role='application' "
+        "aria-label='Interactive OwnTracks history map' "
+        "style='--map-height: 520px;' data-map='" + payload + "'>"
+        "<div class='map-tiles' aria-hidden='true'></div>"
+        "<svg class='map-overlay' aria-hidden='true'></svg>"
+        "<div class='map-controls' aria-label='Map zoom controls'>"
+        "<button type='button' data-map-zoom='in' title='Zoom in' aria-label='Zoom in'>+</button>"
+        "<button type='button' data-map-zoom='out' title='Zoom out' aria-label='Zoom out'>-</button>"
+        "</div>"
+        "<div class='map-credit'><a href='https://www.openstreetmap.org/copyright' target='_blank' rel='noreferrer'>Map data &copy; OpenStreetMap contributors</a></div>"
+        "</div>"
     )
+
+
+
+MAP_SCRIPT = """
+<script>
+(() => {
+  const TILE_SIZE = 256;
+  const MIN_ZOOM = 2;
+  const MAX_ZOOM = 19;
+
+  function clamp(value, min, max) {
+    return Math.max(min, Math.min(max, value));
+  }
+
+  function escapeText(value) {
+    return String(value ?? '').replace(/[&<>"']/g, char => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    }[char]));
+  }
+
+  function mercator(lat, lon) {
+    const safeLat = clamp(Number(lat), -85.05112878, 85.05112878);
+    const safeLon = Number(lon);
+    const sinLat = Math.sin(safeLat * Math.PI / 180);
+    return {
+      x: (safeLon + 180) / 360,
+      y: 0.5 - Math.log((1 + sinLat) / (1 - sinLat)) / (4 * Math.PI)
+    };
+  }
+
+  function allMapPoints(data) {
+    return [...(data.points || []), ...(data.stops || [])]
+      .filter(point => Number.isFinite(Number(point.lat)) && Number.isFinite(Number(point.lon)));
+  }
+
+  function fitView(data, width, height) {
+    const coords = allMapPoints(data).map(point => mercator(point.lat, point.lon));
+    if (!coords.length) {
+      return { center: mercator(38.9, -77.0), zoom: 10 };
+    }
+
+    let minX = Math.min(...coords.map(point => point.x));
+    let maxX = Math.max(...coords.map(point => point.x));
+    let minY = Math.min(...coords.map(point => point.y));
+    let maxY = Math.max(...coords.map(point => point.y));
+    const spanX = Math.max(maxX - minX, 0.000001);
+    const spanY = Math.max(maxY - minY, 0.000001);
+    let zoom = MIN_ZOOM;
+
+    for (let candidate = 16; candidate >= MIN_ZOOM; candidate -= 1) {
+      const world = TILE_SIZE * 2 ** candidate;
+      if (spanX * world <= width * 0.72 && spanY * world <= height * 0.72) {
+        zoom = candidate;
+        break;
+      }
+    }
+
+    return {
+      center: { x: (minX + maxX) / 2, y: (minY + maxY) / 2 },
+      zoom
+    };
+  }
+
+  class TileMap {
+    constructor(el) {
+      this.el = el;
+      this.tilesEl = el.querySelector('.map-tiles');
+      this.overlay = el.querySelector('.map-overlay');
+      this.data = JSON.parse(el.dataset.map || '{}');
+      this.drag = null;
+      this.tileKeys = new Set();
+      const rect = el.getBoundingClientRect();
+      const initial = fitView(this.data, Math.max(1, rect.width), Math.max(1, rect.height));
+      this.center = initial.center;
+      this.zoom = initial.zoom;
+      this.bind();
+      this.render();
+    }
+
+    get size() {
+      return {
+        width: Math.max(1, this.el.clientWidth),
+        height: Math.max(1, this.el.clientHeight)
+      };
+    }
+
+    world() {
+      return TILE_SIZE * 2 ** this.zoom;
+    }
+
+    origin() {
+      const size = this.size;
+      const world = this.world();
+      return {
+        x: this.center.x * world - size.width / 2,
+        y: this.center.y * world - size.height / 2
+      };
+    }
+
+    project(point) {
+      const coord = mercator(point.lat, point.lon);
+      const origin = this.origin();
+      const world = this.world();
+      return {
+        x: coord.x * world - origin.x,
+        y: coord.y * world - origin.y
+      };
+    }
+
+    zoomAt(delta, clientX, clientY) {
+      const nextZoom = clamp(this.zoom + delta, MIN_ZOOM, MAX_ZOOM);
+      if (nextZoom === this.zoom) return;
+
+      const rect = this.el.getBoundingClientRect();
+      const px = clientX == null ? rect.width / 2 : clientX - rect.left;
+      const py = clientY == null ? rect.height / 2 : clientY - rect.top;
+      const currentWorld = this.world();
+      const origin = this.origin();
+      const focus = {
+        x: (origin.x + px) / currentWorld,
+        y: (origin.y + py) / currentWorld
+      };
+
+      this.zoom = nextZoom;
+      const nextWorld = this.world();
+      this.center = {
+        x: (focus.x * nextWorld - px + rect.width / 2) / nextWorld,
+        y: clamp((focus.y * nextWorld - py + rect.height / 2) / nextWorld, 0, 1)
+      };
+      this.render();
+    }
+
+    panBy(dx, dy) {
+      const world = this.world();
+      this.center = {
+        x: this.center.x - dx / world,
+        y: clamp(this.center.y - dy / world, 0, 1)
+      };
+      this.render();
+    }
+
+    bind() {
+      this.el.addEventListener('wheel', event => {
+        event.preventDefault();
+        this.zoomAt(event.deltaY < 0 ? 1 : -1, event.clientX, event.clientY);
+      }, { passive: false });
+
+      this.el.addEventListener('pointerdown', event => {
+        if (event.target.closest('button')) return;
+        this.drag = { x: event.clientX, y: event.clientY };
+        this.el.classList.add('dragging');
+        this.el.setPointerCapture(event.pointerId);
+      });
+
+      this.el.addEventListener('pointermove', event => {
+        if (!this.drag) return;
+        const dx = event.clientX - this.drag.x;
+        const dy = event.clientY - this.drag.y;
+        this.drag = { x: event.clientX, y: event.clientY };
+        this.panBy(dx, dy);
+      });
+
+      const endDrag = event => {
+        this.drag = null;
+        this.el.classList.remove('dragging');
+        if (this.el.hasPointerCapture(event.pointerId)) {
+          this.el.releasePointerCapture(event.pointerId);
+        }
+      };
+      this.el.addEventListener('pointerup', endDrag);
+      this.el.addEventListener('pointercancel', endDrag);
+
+      this.el.querySelector('[data-map-zoom="in"]').addEventListener('click', () => this.zoomAt(1));
+      this.el.querySelector('[data-map-zoom="out"]').addEventListener('click', () => this.zoomAt(-1));
+      window.addEventListener('resize', () => this.render());
+    }
+
+    renderTiles() {
+      const size = this.size;
+      const origin = this.origin();
+      const tilesPerAxis = 2 ** this.zoom;
+      const startX = Math.floor(origin.x / TILE_SIZE) - 1;
+      const endX = Math.floor((origin.x + size.width) / TILE_SIZE) + 1;
+      const startY = Math.floor(origin.y / TILE_SIZE) - 1;
+      const endY = Math.floor((origin.y + size.height) / TILE_SIZE) + 1;
+      const nextKeys = new Set();
+      const fragments = [];
+
+      for (let tileX = startX; tileX <= endX; tileX += 1) {
+        const wrappedX = ((tileX % tilesPerAxis) + tilesPerAxis) % tilesPerAxis;
+        const x = tileX * TILE_SIZE - origin.x;
+        for (let tileY = startY; tileY <= endY; tileY += 1) {
+          if (tileY < 0 || tileY >= tilesPerAxis) continue;
+          const y = tileY * TILE_SIZE - origin.y;
+          const src = `https://tile.openstreetmap.org/${this.zoom}/${wrappedX}/${tileY}.png`;
+          nextKeys.add(src);
+          fragments.push(`<img src="${src}" alt="" draggable="false" style="transform: translate(${x.toFixed(1)}px, ${y.toFixed(1)}px);">`);
+        }
+      }
+
+      this.tilesEl.innerHTML = fragments.join('');
+      this.tileKeys = nextKeys;
+    }
+
+    renderOverlay() {
+      const size = this.size;
+      this.overlay.setAttribute('viewBox', `0 0 ${size.width} ${size.height}`);
+      this.overlay.setAttribute('width', size.width);
+      this.overlay.setAttribute('height', size.height);
+
+      if (this.data.kind === 'route') {
+        this.renderRouteOverlay(size);
+        return;
+      }
+      this.renderLatestOverlay(size);
+    }
+
+    renderLatestOverlay(size) {
+      const nodes = [];
+      for (const point of this.data.points || []) {
+        const pos = this.project(point);
+        const color = point.color || '#2563eb';
+        const labelX = Math.min(pos.x + 16, size.width - 150);
+        const labelY = Math.max(pos.y - 12, 22);
+        nodes.push(
+          `<g><circle cx="${pos.x.toFixed(1)}" cy="${pos.y.toFixed(1)}" r="10" fill="${escapeText(color)}"></circle>` +
+          `<circle cx="${pos.x.toFixed(1)}" cy="${pos.y.toFixed(1)}" r="18" fill="${escapeText(color)}" opacity=".16"></circle>` +
+          `<text x="${labelX.toFixed(1)}" y="${labelY.toFixed(1)}">${escapeText(point.name || 'device')}</text>` +
+          `<title>${escapeText(point.name || 'device')} ${escapeText(point.time || '')}</title></g>`
+        );
+      }
+      this.overlay.innerHTML = nodes.join('');
+    }
+
+    renderRouteOverlay() {
+      const points = this.data.points || [];
+      const stops = this.data.stops || [];
+      const route = points.map(point => {
+        const pos = this.project(point);
+        return `${pos.x.toFixed(1)},${pos.y.toFixed(1)}`;
+      }).join(' ');
+      const nodes = [];
+
+      if (route) {
+        nodes.push(`<polyline class="route-line" points="${route}"></polyline>`);
+      }
+
+      for (const stop of stops) {
+        const pos = this.project(stop);
+        nodes.push(
+          `<g><circle cx="${pos.x.toFixed(1)}" cy="${pos.y.toFixed(1)}" r="22" fill="#dc2626" opacity=".16"></circle>` +
+          `<circle cx="${pos.x.toFixed(1)}" cy="${pos.y.toFixed(1)}" r="6" fill="#dc2626"></circle>` +
+          `<title>${escapeText(stop.duration_minutes || 0)} minutes</title></g>`
+        );
+      }
+
+      if (points.length) {
+        const start = this.project(points[0]);
+        const end = this.project(points[points.length - 1]);
+        nodes.push(`<circle cx="${start.x.toFixed(1)}" cy="${start.y.toFixed(1)}" r="8" fill="#16a34a"><title>Start</title></circle>`);
+        nodes.push(`<circle cx="${end.x.toFixed(1)}" cy="${end.y.toFixed(1)}" r="8" fill="#dc2626"><title>End</title></circle>`);
+      }
+
+      this.overlay.innerHTML = nodes.join('');
+    }
+
+    render() {
+      this.renderTiles();
+      this.renderOverlay();
+    }
+  }
+
+  document.querySelectorAll('.ot-map').forEach(el => new TileMap(el));
+})();
+</script>
+"""
 
 
 def page_shell(title: str, body: str) -> str:
@@ -283,8 +522,17 @@ header h1 {{ margin: 0; font-size: 1.18rem; letter-spacing: 0; }}
 header p {{ margin: 4px 0 0; color: var(--muted); }}
 main {{ max-width: 1120px; margin: 0 auto; padding: 14px; }}
 .map-wrap {{ border: 1px solid var(--line); background: var(--panel); border-radius: 8px; overflow: hidden; margin-bottom: 14px; }}
-.map-svg {{ display: block; width: 100%; min-height: 300px; }}
-.map-svg text {{ font-size: 18px; font-weight: 800; fill: #1f2937; paint-order: stroke; stroke: white; stroke-width: 4px; }}
+.ot-map {{ position: relative; height: var(--map-height, 430px); min-height: 300px; overflow: hidden; background: #eef2f7; cursor: grab; touch-action: none; user-select: none; }}
+.ot-map.dragging {{ cursor: grabbing; }}
+.map-tiles, .map-overlay {{ position: absolute; inset: 0; }}
+.map-tiles img {{ position: absolute; width: 256px; height: 256px; max-width: none; user-select: none; pointer-events: none; }}
+.map-overlay {{ width: 100%; height: 100%; pointer-events: none; }}
+.map-overlay text {{ font-size: 15px; font-weight: 800; fill: #1f2937; paint-order: stroke; stroke: white; stroke-width: 4px; }}
+.map-overlay .route-line {{ fill: none; stroke: #2563eb; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }}
+.map-controls {{ position: absolute; top: 10px; left: 10px; display: grid; gap: 6px; z-index: 3; }}
+.map-controls button {{ width: 34px; height: 34px; padding: 0; border-radius: 8px; border: 1px solid rgba(15,23,42,.25); background: white; color: #111827; box-shadow: 0 2px 10px rgba(15,23,42,.16); font-size: 1.25rem; line-height: 1; }}
+.map-credit {{ position: absolute; right: 8px; bottom: 6px; z-index: 3; padding: 2px 6px; border-radius: 6px; background: rgba(255,255,255,.86); font-size: .75rem; font-weight: 700; }}
+.map-credit a {{ display: inline; margin: 0; padding: 0; border-radius: 0; background: transparent; color: #1f2937; font-size: inherit; font-weight: inherit; }}
 .empty-map {{ min-height: 260px; display: grid; place-items: center; color: var(--muted); font-weight: 800; }}
 .cards {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; }}
 .card {{ background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 14px; }}
@@ -322,6 +570,7 @@ form h3 {{ margin: 16px 0 8px; }}
 <main>
 {body}
 </main>
+{MAP_SCRIPT}
 </body>
 </html>"""
 
