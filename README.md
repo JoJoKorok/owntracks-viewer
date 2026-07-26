@@ -144,3 +144,29 @@ python3 -m owntracks_viewer.history_search \
   --start 2026-06-01T00:00:00+00:00 \
   --end 2026-06-02T00:00:00+00:00
 ```
+
+## Tests
+
+The characterization suite uses only the Python standard library:
+
+```sh
+python3 -m compileall -q owntracks_viewer tests
+python3 -m unittest discover -s tests -v
+```
+
+Run both commands from the repository root before committing. They are also
+the checks run by the lightweight GitHub Actions workflow.
+
+For a local resource baseline, run:
+
+```sh
+python3 tools/measure_baseline.py
+```
+
+This reports import time and memory change, then runs the same characterization
+suite and records its runtime. Use `--skip-tests` when only the import
+measurement is needed. See `docs/performance-baseline.md` for the equivalent
+Oracle service measurements and comparison guidance.
+
+See `docs/integration-verification.md` for the local end-to-end smoke coverage
+and the deployment checks that still require the target host and MQTT broker.

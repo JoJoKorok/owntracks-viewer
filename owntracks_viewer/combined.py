@@ -13,10 +13,15 @@ from . import config, mqtt_logger, server
 
 
 def main() -> None:
-    config.ensure_runtime_dirs()
-    logger_thread = threading.Thread(target=mqtt_logger.main, name="mqtt-logger", daemon=True)
+    settings = config.load_runtime_settings()
+    logger_thread = threading.Thread(
+        target=mqtt_logger.main,
+        args=(settings,),
+        name="mqtt-logger",
+        daemon=True,
+    )
     logger_thread.start()
-    server.main()
+    server.main(settings)
 
 
 if __name__ == "__main__":

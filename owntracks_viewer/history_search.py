@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from . import config
+from .models import HistoryResult, LocationEvent, Stop
 
 
 def open_log(path: Path):
@@ -62,6 +63,33 @@ def files_for_range(start: datetime, end: datetime) -> list[Path]:
 
 def fmt_time(tst: int) -> str:
     return datetime.fromtimestamp(tst, tz=timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+
+
+def parse_location_event(record: dict[str, Any]) -> LocationEvent | None:
+    """Parse a valid OwnTracks location record into the domain model."""
+    payload = parse_payload(record)
+    if payload.get("_type") != "location":
+        return None
+
+    tst = payload.get("tst")
+    lat = payload.get("lat")
+    lon = payload.get("lon")
+    if not isinstance(tst, int) or lat is None or lon is None:
+        return None
+
+    user, device = extract_user_device(record.get("topic", ""))
+    return LocationEvent(
+        user=user,
+        device=device,
+        lat=lat,
+        lon=lon,
+        tst=tst,
+        time=fmt_time(tst),
+        acc=payload.get("acc"),
+        batt=payload.get("batt"),
+        conn=payload.get("conn"),
+        mode=payload.get("m"),
+    )
 
 
 def simple_distance_m(a: dict[str, Any], b: dict[str, Any]) -> float:
@@ -130,36 +158,44 @@ def add_to_stop_cluster(cluster: dict[str, Any], point: dict[str, Any]) -> None:
     cluster["point_count"] += 1
 
 
+def stop_from_cluster(
+    cluster: dict[str, Any] | None,
+    exit_tst: int | None = None,
+) -> Stop | None:
+    if not cluster or cluster.get("point_count", 0) <= 1:
+        return None
+
+    effective_end = int(exit_tst or cluster["end_tst"])
+    duration = effective_end - int(cluster["start_tst"])
+    if duration < config.STOP_MIN_SECONDS:
+        return None
+
+    lat = cluster["sum_lat"] / cluster["point_count"]
+    lon = cluster["sum_lon"] / cluster["point_count"]
+    return Stop(
+        lat=lat,
+        lon=lon,
+        start_tst=int(cluster["start_tst"]),
+        end_tst=effective_end,
+        start_time=fmt_time(int(cluster["start_tst"])),
+        end_time=fmt_time(effective_end),
+        duration_seconds=duration,
+        duration_minutes=duration // 60,
+        points=int(cluster["point_count"]),
+    )
+
+
 def save_stop_cluster(
     cluster: dict[str, Any] | None,
     stops: list[dict[str, Any]],
     exit_tst: int | None = None,
 ) -> None:
-    if not cluster or cluster.get("point_count", 0) <= 1:
-        return
     if len(stops) >= config.MAX_STOPS:
         return
 
-    effective_end = int(exit_tst or cluster["end_tst"])
-    duration = effective_end - int(cluster["start_tst"])
-    if duration < config.STOP_MIN_SECONDS:
-        return
-
-    lat = cluster["sum_lat"] / cluster["point_count"]
-    lon = cluster["sum_lon"] / cluster["point_count"]
-    stops.append(
-        {
-            "lat": lat,
-            "lon": lon,
-            "start_tst": int(cluster["start_tst"]),
-            "end_tst": effective_end,
-            "start_time": fmt_time(int(cluster["start_tst"])),
-            "end_time": fmt_time(effective_end),
-            "duration_seconds": duration,
-            "duration_minutes": duration // 60,
-            "points": int(cluster["point_count"]),
-        }
-    )
+    stop = stop_from_cluster(cluster, exit_tst)
+    if stop is not None:
+        stops.append(stop.as_dict())
 
 
 def process_stop_detection(
@@ -215,32 +251,14 @@ def run_search(device: str, start_text: str, end_text: str, job: str | None = No
                     except Exception:
                         continue
 
-                    user, record_device = extract_user_device(record.get("topic", ""))
-                    if f"{user}/{record_device}" != device:
+                    event = parse_location_event(record)
+                    if event is None or event.device_key != device:
                         continue
 
-                    payload = parse_payload(record)
-                    if payload.get("_type") != "location":
+                    if not (start_epoch <= event.tst <= end_epoch):
                         continue
 
-                    tst = payload.get("tst")
-                    if not isinstance(tst, int) or not (start_epoch <= tst <= end_epoch):
-                        continue
-
-                    lat, lon = payload.get("lat"), payload.get("lon")
-                    if lat is None or lon is None:
-                        continue
-
-                    point = {
-                        "lat": lat,
-                        "lon": lon,
-                        "tst": tst,
-                        "time": fmt_time(tst),
-                        "acc": payload.get("acc"),
-                        "batt": payload.get("batt"),
-                        "conn": payload.get("conn"),
-                        "mode": payload.get("m"),
-                    }
+                    point = event.as_point()
 
                     stop_cluster = process_stop_detection(stop_cluster, point, stops)
 
@@ -262,18 +280,16 @@ def run_search(device: str, start_text: str, end_text: str, job: str | None = No
     prefiltered = even_sample(matched, config.HISTORY_MAX_PREFILTER_POINTS)
     display = even_sample(prefiltered, config.HISTORY_MAX_DISPLAY_POINTS)
 
-    result = {
-        "device": device,
-        "start": start.isoformat(),
-        "end": end.isoformat(),
-        "raw_points_in_range": len(matched),
-        "display_points": len(display),
-        "scanned_files": scanned_files,
-        "stops_found": len(stops),
-        "stopped_reason": stopped_reason,
-        "points": display,
-        "stops": stops,
-    }
+    result = HistoryResult.from_legacy(
+        device=device,
+        start=start.isoformat(),
+        end=end.isoformat(),
+        raw_points_in_range=len(matched),
+        scanned_files=scanned_files,
+        stopped_reason=stopped_reason,
+        points=display,
+        stops=stops,
+    ).as_dict()
 
     config.HISTORY_RESULTS_DIR.mkdir(parents=True, exist_ok=True)
     job_name = job or str(int(time.time()))

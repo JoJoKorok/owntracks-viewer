@@ -16,6 +16,7 @@ from urllib.parse import parse_qs, urlparse
 
 from . import auth, config
 from .history_search import extract_user_device, parse_payload, run_search
+from .models import StorageStatus
 
 
 COLORS = [
@@ -148,12 +149,12 @@ def storage_status() -> dict[str, float | int]:
             pass
 
     disk = shutil.disk_usage(str(config.LOG_DIR))
-    return {
-        "files": len(files),
-        "log_size_mb": round(size / 1024 / 1024, 2),
-        "free_gb": round(disk.free / 1024 / 1024 / 1024, 2),
-        "used_percent": round((disk.used / disk.total) * 100, 1),
-    }
+    return StorageStatus(
+        files=len(files),
+        log_size_mb=round(size / 1024 / 1024, 2),
+        free_gb=round(disk.free / 1024 / 1024 / 1024, 2),
+        used_percent=round((disk.used / disk.total) * 100, 1),
+    ).as_dict()
 
 
 def render_map_payload(data: dict) -> str:
@@ -839,25 +840,41 @@ class Handler(BaseHTTPRequestHandler):
         return
 
 
-def make_server() -> ThreadingHTTPServer:
-    config.ensure_runtime_dirs()
-    server = ThreadingHTTPServer((config.VIEWER_HOST, config.VIEWER_PORT), Handler)
+def make_server(
+    settings: config.RuntimeSettings | None = None,
+) -> ThreadingHTTPServer:
+    if settings is None:
+        config.ensure_runtime_dirs()
+        viewer = config.ViewerSettings(
+            host=config.VIEWER_HOST,
+            port=config.VIEWER_PORT,
+            tls=config.VIEWER_TLS,
+            cert_file=config.VIEWER_CERT_FILE,
+            key_file=config.VIEWER_KEY_FILE,
+        )
+    else:
+        settings = config.ensure_runtime_dirs(settings)
+        viewer = settings.viewer
 
-    if config.VIEWER_TLS:
+    server = ThreadingHTTPServer((viewer.host, viewer.port), Handler)
+
+    if viewer.tls:
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         context.load_cert_chain(
-            certfile=str(config.VIEWER_CERT_FILE),
-            keyfile=str(config.VIEWER_KEY_FILE),
+            certfile=str(viewer.cert_file),
+            keyfile=str(viewer.key_file),
         )
         server.socket = context.wrap_socket(server.socket, server_side=True)
 
     return server
 
 
-def main() -> None:
-    scheme = "https" if config.VIEWER_TLS else "http"
-    print(f"OwnTracks viewer running on {scheme}://{config.VIEWER_HOST}:{config.VIEWER_PORT}/", flush=True)
-    make_server().serve_forever()
+def main(settings: config.RuntimeSettings | None = None) -> None:
+    settings = settings or config.load_runtime_settings()
+    viewer = settings.viewer
+    scheme = "https" if viewer.tls else "http"
+    print(f"OwnTracks viewer running on {scheme}://{viewer.host}:{viewer.port}/", flush=True)
+    make_server(settings).serve_forever()
 
 
 if __name__ == "__main__":
