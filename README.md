@@ -144,3 +144,11 @@ python3 -m owntracks_viewer.history_search \
   --start 2026-06-01T00:00:00+00:00 \
   --end 2026-06-02T00:00:00+00:00
 ```
+
+## Tests
+
+The characterization suite uses only the Python standard library:
+
+```sh
+python3 -m unittest discover -s tests -v
+```
