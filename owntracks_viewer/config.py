@@ -83,7 +83,7 @@ COMPRESS_AFTER_DAYS = env_int("OT_COMPRESS_AFTER_DAYS", 7)
 DELETE_AFTER_DAYS = env_int("OT_DELETE_AFTER_DAYS", 180)
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class MqttConfig:
     host: str
     port: int
@@ -91,6 +91,143 @@ class MqttConfig:
     password: str
     client_id: str
     topic: str
+
+
+@dataclass(frozen=True, slots=True)
+class RuntimePaths:
+    """Configured filesystem locations before writable fallback resolution."""
+
+    base_dir: Path
+    log_dir: Path
+    auth_file: Path
+    history_results_dir: Path
+    fallback_data_dir: Path
+
+
+@dataclass(frozen=True, slots=True)
+class ViewerSettings:
+    """HTTP listener and TLS settings."""
+
+    host: str
+    port: int
+    tls: bool
+    cert_file: Path
+    key_file: Path
+
+
+@dataclass(frozen=True, slots=True)
+class HistorySettings:
+    """Bounds used by latest-state and history queries."""
+
+    latest_scan_files: int
+    latest_max_lines_per_file: int
+    max_days: int
+    timeout_seconds: int
+    max_match_points: int
+    max_display_points: int
+    max_prefilter_points: int
+    min_keep_distance_m: float
+    min_keep_seconds: int
+    stop_radius_m: float
+    stop_min_seconds: int
+    max_stops: int
+
+
+@dataclass(frozen=True, slots=True)
+class RetentionSettings:
+    """Log compression and expiration thresholds."""
+
+    compress_after_days: int
+    delete_after_days: int
+
+
+@dataclass(frozen=True, slots=True)
+class RuntimeSettings:
+    """Immutable snapshot of non-MQTT process configuration."""
+
+    paths: RuntimePaths
+    viewer: ViewerSettings
+    history: HistorySettings
+    retention: RetentionSettings
+
+    @classmethod
+    def from_environment(cls) -> "RuntimeSettings":
+        base_dir = env_path("OT_BASE_DIR", "/home/opc/owntracks-viewer")
+        log_dir = env_path("OT_LOG_DIR", "/home/opc/owntracks-logger/logs")
+        history_results_dir = env_path(
+            "OT_HISTORY_RESULTS_DIR",
+            str(base_dir / "history_results"),
+        )
+
+        return cls(
+            paths=RuntimePaths(
+                base_dir=base_dir,
+                log_dir=log_dir,
+                auth_file=env_path(
+                    "OT_VIEWER_AUTH_FILE",
+                    str(base_dir / "auth.json"),
+                ),
+                history_results_dir=history_results_dir,
+                fallback_data_dir=env_path(
+                    "OT_FALLBACK_DATA_DIR",
+                    str(Path(tempfile.gettempdir()) / "owntracks-viewer"),
+                ),
+            ),
+            viewer=ViewerSettings(
+                host=env("OT_VIEWER_HOST", "0.0.0.0") or "0.0.0.0",
+                port=env_int("PORT", env_int("OT_VIEWER_PORT", 8787)),
+                tls=env_bool("OT_VIEWER_TLS", False),
+                cert_file=env_path(
+                    "OT_VIEWER_CERT_FILE",
+                    str(base_dir / "cert.pem"),
+                ),
+                key_file=env_path(
+                    "OT_VIEWER_KEY_FILE",
+                    str(base_dir / "key.pem"),
+                ),
+            ),
+            history=HistorySettings(
+                latest_scan_files=env_int("OT_LATEST_SCAN_FILES", 3),
+                latest_max_lines_per_file=env_int(
+                    "OT_LATEST_MAX_LINES_PER_FILE",
+                    1000,
+                ),
+                max_days=env_int("OT_HISTORY_MAX_DAYS", 4),
+                timeout_seconds=env_int("OT_HISTORY_TIMEOUT_SECONDS", 25),
+                max_match_points=env_int(
+                    "OT_HISTORY_MAX_MATCH_POINTS",
+                    20000,
+                ),
+                max_display_points=env_int(
+                    "OT_HISTORY_MAX_DISPLAY_POINTS",
+                    800,
+                ),
+                max_prefilter_points=env_int(
+                    "OT_HISTORY_MAX_PREFILTER_POINTS",
+                    3000,
+                ),
+                min_keep_distance_m=env_float(
+                    "OT_HISTORY_MIN_KEEP_DISTANCE_M",
+                    25.0,
+                ),
+                min_keep_seconds=env_int(
+                    "OT_HISTORY_MIN_KEEP_SECONDS",
+                    30,
+                ),
+                stop_radius_m=env_float("OT_STOP_RADIUS_M", 200.0),
+                stop_min_seconds=env_int("OT_STOP_MIN_SECONDS", 900),
+                max_stops=env_int("OT_MAX_STOPS", 300),
+            ),
+            retention=RetentionSettings(
+                compress_after_days=env_int("OT_COMPRESS_AFTER_DAYS", 7),
+                delete_after_days=env_int("OT_DELETE_AFTER_DAYS", 180),
+            ),
+        )
+
+
+def load_runtime_settings() -> RuntimeSettings:
+    """Read a new immutable configuration snapshot from the environment."""
+    return RuntimeSettings.from_environment()
 
 
 def _load_json_config(path: Path) -> dict[str, Any]:

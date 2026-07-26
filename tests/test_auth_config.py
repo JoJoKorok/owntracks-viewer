@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+from dataclasses import FrozenInstanceError
 from pathlib import Path
 from unittest.mock import patch
 
@@ -182,6 +183,42 @@ class EnvironmentParserTests(TemporaryDirectoryTestCase):
                 "OT_MQTT_HOST, OT_MQTT_USERNAME, OT_MQTT_PASSWORD",
             ):
                 config.load_mqtt_config()
+
+    def test_runtime_settings_capture_nested_environment_values(self) -> None:
+        base_dir = self.temp_path / "application"
+        with isolated_environment(
+            OT_BASE_DIR=str(base_dir),
+            OT_LOG_DIR=str(self.temp_path / "logs"),
+            OT_VIEWER_HOST="127.0.0.1",
+            OT_VIEWER_PORT="9000",
+            OT_VIEWER_TLS="true",
+            OT_HISTORY_MAX_DAYS="8",
+            OT_HISTORY_MIN_KEEP_DISTANCE_M="12.5",
+            OT_COMPRESS_AFTER_DAYS="3",
+        ):
+            settings = config.load_runtime_settings()
+
+        self.assertEqual(settings.paths.base_dir, base_dir)
+        self.assertEqual(settings.paths.auth_file, base_dir / "auth.json")
+        self.assertEqual(
+            settings.paths.history_results_dir,
+            base_dir / "history_results",
+        )
+        self.assertEqual(settings.viewer.host, "127.0.0.1")
+        self.assertEqual(settings.viewer.port, 9000)
+        self.assertTrue(settings.viewer.tls)
+        self.assertEqual(settings.history.max_days, 8)
+        self.assertEqual(settings.history.min_keep_distance_m, 12.5)
+        self.assertEqual(settings.retention.compress_after_days, 3)
+
+    def test_runtime_settings_are_immutable_and_slotted(self) -> None:
+        with isolated_environment():
+            settings = config.load_runtime_settings()
+
+        with self.assertRaises(FrozenInstanceError):
+            settings.viewer.port = 9999
+        self.assertFalse(hasattr(settings, "__dict__"))
+        self.assertFalse(hasattr(settings.viewer, "__dict__"))
 
 
 class WritableDirectoryTests(TemporaryDirectoryTestCase):
