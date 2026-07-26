@@ -18,18 +18,19 @@ def compress_file(path) -> None:
     print(f"Compressed {path.name} -> {gz_path.name}")
 
 
-def main() -> None:
-    config.ensure_runtime_dirs()
+def main(settings: config.RuntimeSettings | None = None) -> None:
+    settings = settings or config.legacy_runtime_settings()
+    settings = config.ensure_runtime_dirs(settings)
     now = time.time()
 
-    for path in config.LOG_DIR.glob("*.jsonl"):
+    for path in settings.paths.log_dir.glob("*.jsonl"):
         age_days = (now - path.stat().st_mtime) / 86400
-        if age_days >= config.COMPRESS_AFTER_DAYS:
+        if age_days >= settings.retention.compress_after_days:
             compress_file(path)
 
-    for path in config.LOG_DIR.glob("*.jsonl.gz"):
+    for path in settings.paths.log_dir.glob("*.jsonl.gz"):
         age_days = (now - path.stat().st_mtime) / 86400
-        if age_days >= config.DELETE_AFTER_DAYS:
+        if age_days >= settings.retention.delete_after_days:
             path.unlink()
             print(f"Deleted old compressed log {path.name}")
 

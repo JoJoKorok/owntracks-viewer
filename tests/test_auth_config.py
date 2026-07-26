@@ -5,7 +5,7 @@ from __future__ import annotations
 import base64
 import json
 import os
-from dataclasses import FrozenInstanceError
+from dataclasses import FrozenInstanceError, replace
 from pathlib import Path
 from unittest.mock import patch
 
@@ -241,3 +241,27 @@ class WritableDirectoryTests(TemporaryDirectoryTestCase):
 
         self.assertEqual(selected, fallback_root / "logs")
         self.assertTrue(selected.is_dir())
+
+    def test_explicit_settings_return_resolved_copy_without_mutating_globals(
+        self,
+    ) -> None:
+        settings = config.legacy_runtime_settings()
+        requested_logs = self.temp_path / "logs"
+        requested_results = self.temp_path / "results"
+        settings = replace(
+            settings,
+            paths=replace(
+                settings.paths,
+                log_dir=requested_logs,
+                history_results_dir=requested_results,
+                fallback_data_dir=self.temp_path / "fallback",
+            ),
+        )
+        original_log_dir = config.LOG_DIR
+
+        resolved = config.ensure_runtime_dirs(settings)
+
+        self.assertIsNot(resolved, settings)
+        self.assertEqual(resolved.paths.log_dir, requested_logs)
+        self.assertEqual(resolved.paths.history_results_dir, requested_results)
+        self.assertEqual(config.LOG_DIR, original_log_dir)

@@ -10,7 +10,7 @@ import json
 import os
 import tempfile
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -230,6 +230,44 @@ def load_runtime_settings() -> RuntimeSettings:
     return RuntimeSettings.from_environment()
 
 
+def legacy_runtime_settings() -> RuntimeSettings:
+    """Snapshot the compatibility globals, including any caller overrides."""
+    return RuntimeSettings(
+        paths=RuntimePaths(
+            base_dir=BASE_DIR,
+            log_dir=LOG_DIR,
+            auth_file=AUTH_FILE,
+            history_results_dir=HISTORY_RESULTS_DIR,
+            fallback_data_dir=FALLBACK_DATA_DIR,
+        ),
+        viewer=ViewerSettings(
+            host=VIEWER_HOST,
+            port=VIEWER_PORT,
+            tls=VIEWER_TLS,
+            cert_file=VIEWER_CERT_FILE,
+            key_file=VIEWER_KEY_FILE,
+        ),
+        history=HistorySettings(
+            latest_scan_files=LATEST_SCAN_FILES,
+            latest_max_lines_per_file=LATEST_MAX_LINES_PER_FILE,
+            max_days=HISTORY_MAX_DAYS,
+            timeout_seconds=HISTORY_TIMEOUT_SECONDS,
+            max_match_points=HISTORY_MAX_MATCH_POINTS,
+            max_display_points=HISTORY_MAX_DISPLAY_POINTS,
+            max_prefilter_points=HISTORY_MAX_PREFILTER_POINTS,
+            min_keep_distance_m=HISTORY_MIN_KEEP_DISTANCE_M,
+            min_keep_seconds=HISTORY_MIN_KEEP_SECONDS,
+            stop_radius_m=STOP_RADIUS_M,
+            stop_min_seconds=STOP_MIN_SECONDS,
+            max_stops=MAX_STOPS,
+        ),
+        retention=RetentionSettings(
+            compress_after_days=COMPRESS_AFTER_DAYS,
+            delete_after_days=DELETE_AFTER_DAYS,
+        ),
+    )
+
+
 def _load_json_config(path: Path) -> dict[str, Any]:
     if not path.exists():
         return {}
@@ -277,11 +315,15 @@ def _is_writable_dir(path: Path) -> bool:
         return False
 
 
-def writable_dir(path: Path, fallback_name: str) -> Path:
+def writable_dir(
+    path: Path,
+    fallback_name: str,
+    fallback_data_dir: Path | None = None,
+) -> Path:
     if _is_writable_dir(path):
         return path
 
-    fallback = FALLBACK_DATA_DIR / fallback_name
+    fallback = (fallback_data_dir or FALLBACK_DATA_DIR) / fallback_name
     if _is_writable_dir(fallback):
         print(
             f"Warning: {path} is not writable; using {fallback} instead.",
@@ -292,10 +334,35 @@ def writable_dir(path: Path, fallback_name: str) -> Path:
     raise RuntimeError(f"Neither {path} nor {fallback} is writable.")
 
 
-def ensure_runtime_dirs() -> None:
+def ensure_runtime_dirs(
+    settings: RuntimeSettings | None = None,
+) -> RuntimeSettings | None:
+    """Resolve writable directories.
+
+    Legacy callers retain the historical module-global updates. New entry
+    points can pass an immutable settings snapshot and receive a resolved copy.
+    """
     global LOG_DIR, HISTORY_RESULTS_DIR
+
+    if settings is not None:
+        paths = settings.paths
+        resolved_paths = replace(
+            paths,
+            log_dir=writable_dir(
+                paths.log_dir,
+                "logs",
+                paths.fallback_data_dir,
+            ),
+            history_results_dir=writable_dir(
+                paths.history_results_dir,
+                "history_results",
+                paths.fallback_data_dir,
+            ),
+        )
+        return replace(settings, paths=resolved_paths)
 
     LOG_DIR = writable_dir(LOG_DIR, "logs")
     HISTORY_RESULTS_DIR = writable_dir(HISTORY_RESULTS_DIR, "history_results")
+    return None
 
 

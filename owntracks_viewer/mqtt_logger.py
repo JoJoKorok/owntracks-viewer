@@ -102,11 +102,12 @@ def parse_publish(payload: bytes) -> tuple[str, bytes]:
     return topic, message
 
 
-def log_message(topic: str, message: bytes) -> None:
-    config.LOG_DIR.mkdir(parents=True, exist_ok=True)
+def log_message(topic: str, message: bytes, log_dir=None) -> None:
+    log_dir = log_dir or config.LOG_DIR
+    log_dir.mkdir(parents=True, exist_ok=True)
 
     now = datetime.now(timezone.utc)
-    path = config.LOG_DIR / now.strftime("%Y-%m-%d.jsonl")
+    path = log_dir / now.strftime("%Y-%m-%d.jsonl")
 
     try:
         decoded_payload = message.decode("utf-8")
@@ -125,7 +126,7 @@ def log_message(topic: str, message: bytes) -> None:
     print(f"[{record['received_at_utc']}] {topic} {decoded_payload}", flush=True)
 
 
-def connect_and_loop(mqtt: config.MqttConfig) -> None:
+def connect_and_loop(mqtt: config.MqttConfig, log_dir=None) -> None:
     raw_sock = socket.create_connection((mqtt.host, mqtt.port), timeout=30)
 
     context = ssl.create_default_context()
@@ -152,7 +153,7 @@ def connect_and_loop(mqtt: config.MqttConfig) -> None:
 
             if packet_kind == 0x30:
                 topic, message = parse_publish(payload)
-                log_message(topic, message)
+                log_message(topic, message, log_dir)
             elif packet_kind == 0xD0:
                 pass
 
@@ -162,12 +163,13 @@ def connect_and_loop(mqtt: config.MqttConfig) -> None:
                 last_packet_time = time.time()
 
 
-def main() -> None:
-    config.ensure_runtime_dirs()
+def main(settings: config.RuntimeSettings | None = None) -> None:
+    settings = settings or config.legacy_runtime_settings()
+    settings = config.ensure_runtime_dirs(settings)
     mqtt = config.load_mqtt_config()
     while True:
         try:
-            connect_and_loop(mqtt)
+            connect_and_loop(mqtt, settings.paths.log_dir)
         except Exception as exc:
             print(f"Disconnected/error: {exc}. Reconnecting in 15 seconds...", flush=True)
             time.sleep(15)
