@@ -35,6 +35,24 @@ class LocationEvent:
             "mode": self.mode,
         }
 
+    @classmethod
+    def from_point(cls, device_key: str, point: dict[str, Any]) -> "LocationEvent":
+        user, separator, device = device_key.partition("/")
+        if not separator:
+            user, device = "unknown", device_key
+        return cls(
+            user=user,
+            device=device,
+            lat=point["lat"],
+            lon=point["lon"],
+            tst=point["tst"],
+            time=point["time"],
+            acc=point.get("acc"),
+            batt=point.get("batt"),
+            conn=point.get("conn"),
+            mode=point.get("mode"),
+        )
+
 
 @dataclass(frozen=True, slots=True)
 class DeviceState:
@@ -73,6 +91,20 @@ class Stop:
             "points": self.points,
         }
 
+    @classmethod
+    def from_dict(cls, value: dict[str, Any]) -> "Stop":
+        return cls(
+            lat=value["lat"],
+            lon=value["lon"],
+            start_tst=value["start_tst"],
+            end_tst=value["end_tst"],
+            start_time=value["start_time"],
+            end_time=value["end_time"],
+            duration_seconds=value["duration_seconds"],
+            duration_minutes=value["duration_minutes"],
+            points=value["points"],
+        )
+
 
 @dataclass(frozen=True, slots=True)
 class HistoryResult:
@@ -107,6 +139,36 @@ class HistoryResult:
         if self.path is not None:
             result["path"] = self.path
         return result
+
+    @classmethod
+    def from_legacy(
+        cls,
+        *,
+        device: str,
+        start: str,
+        end: str,
+        raw_points_in_range: int,
+        scanned_files: int,
+        stopped_reason: str | None,
+        points: list[dict[str, Any]],
+        stops: list[dict[str, Any]],
+    ) -> "HistoryResult":
+        location_events = tuple(
+            LocationEvent.from_point(device, point) for point in points
+        )
+        stop_values = tuple(Stop.from_dict(stop) for stop in stops)
+        return cls(
+            device=device,
+            start=start,
+            end=end,
+            raw_points_in_range=raw_points_in_range,
+            display_points=len(location_events),
+            scanned_files=scanned_files,
+            stops_found=len(stop_values),
+            stopped_reason=stopped_reason,
+            points=location_events,
+            stops=stop_values,
+        )
 
 
 @dataclass(frozen=True, slots=True)

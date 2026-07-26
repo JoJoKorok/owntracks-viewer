@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from . import config
-from .models import LocationEvent
+from .models import HistoryResult, LocationEvent
 
 
 def open_log(path: Path):
@@ -272,18 +272,16 @@ def run_search(device: str, start_text: str, end_text: str, job: str | None = No
     prefiltered = even_sample(matched, config.HISTORY_MAX_PREFILTER_POINTS)
     display = even_sample(prefiltered, config.HISTORY_MAX_DISPLAY_POINTS)
 
-    result = {
-        "device": device,
-        "start": start.isoformat(),
-        "end": end.isoformat(),
-        "raw_points_in_range": len(matched),
-        "display_points": len(display),
-        "scanned_files": scanned_files,
-        "stops_found": len(stops),
-        "stopped_reason": stopped_reason,
-        "points": display,
-        "stops": stops,
-    }
+    result = HistoryResult.from_legacy(
+        device=device,
+        start=start.isoformat(),
+        end=end.isoformat(),
+        raw_points_in_range=len(matched),
+        scanned_files=scanned_files,
+        stopped_reason=stopped_reason,
+        points=display,
+        stops=stops,
+    ).as_dict()
 
     config.HISTORY_RESULTS_DIR.mkdir(parents=True, exist_ok=True)
     job_name = job or str(int(time.time()))

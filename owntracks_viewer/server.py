@@ -16,6 +16,7 @@ from urllib.parse import parse_qs, urlparse
 
 from . import auth, config
 from .history_search import extract_user_device, parse_payload, run_search
+from .models import StorageStatus
 
 
 COLORS = [
@@ -148,12 +149,12 @@ def storage_status() -> dict[str, float | int]:
             pass
 
     disk = shutil.disk_usage(str(config.LOG_DIR))
-    return {
-        "files": len(files),
-        "log_size_mb": round(size / 1024 / 1024, 2),
-        "free_gb": round(disk.free / 1024 / 1024 / 1024, 2),
-        "used_percent": round((disk.used / disk.total) * 100, 1),
-    }
+    return StorageStatus(
+        files=len(files),
+        log_size_mb=round(size / 1024 / 1024, 2),
+        free_gb=round(disk.free / 1024 / 1024 / 1024, 2),
+        used_percent=round((disk.used / disk.total) * 100, 1),
+    ).as_dict()
 
 
 def render_map_payload(data: dict) -> str:

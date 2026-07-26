@@ -86,6 +86,36 @@ class DomainModelTests(unittest.TestCase):
         self.assertEqual(result["job"], "job-1")
         self.assertEqual(result["path"], "/tmp/job-1.json")
 
+    def test_history_result_adapts_legacy_boundary_without_shape_change(self) -> None:
+        point = self.location.as_point()
+        stop = {
+            "lat": 38.9,
+            "lon": -77.0,
+            "start_tst": 100,
+            "end_tst": 1_000,
+            "start_time": "start",
+            "end_time": "end",
+            "duration_seconds": 900,
+            "duration_minutes": 15,
+            "points": 4,
+        }
+
+        result = HistoryResult.from_legacy(
+            device="alice/phone",
+            start="start",
+            end="end",
+            raw_points_in_range=1,
+            scanned_files=2,
+            stopped_reason=None,
+            points=[point],
+            stops=[stop],
+        ).as_dict()
+
+        self.assertEqual(result["points"], [point])
+        self.assertEqual(result["stops"], [stop])
+        self.assertEqual(result["display_points"], 1)
+        self.assertEqual(result["stops_found"], 1)
+
     def test_storage_status_serializes_numeric_summary(self) -> None:
         status = StorageStatus(
             files=3,
