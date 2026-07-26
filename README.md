@@ -167,3 +167,6 @@ This reports import time and memory change, then runs the same characterization
 suite and records its runtime. Use `--skip-tests` when only the import
 measurement is needed. See `docs/performance-baseline.md` for the equivalent
 Oracle service measurements and comparison guidance.
+
+See `docs/integration-verification.md` for the local end-to-end smoke coverage
+and the deployment checks that still require the target host and MQTT broker.
