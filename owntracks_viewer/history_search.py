@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from . import config
-from .models import HistoryResult, LocationEvent
+from .models import HistoryResult, LocationEvent, Stop
 
 
 def open_log(path: Path):
@@ -158,36 +158,44 @@ def add_to_stop_cluster(cluster: dict[str, Any], point: dict[str, Any]) -> None:
     cluster["point_count"] += 1
 
 
+def stop_from_cluster(
+    cluster: dict[str, Any] | None,
+    exit_tst: int | None = None,
+) -> Stop | None:
+    if not cluster or cluster.get("point_count", 0) <= 1:
+        return None
+
+    effective_end = int(exit_tst or cluster["end_tst"])
+    duration = effective_end - int(cluster["start_tst"])
+    if duration < config.STOP_MIN_SECONDS:
+        return None
+
+    lat = cluster["sum_lat"] / cluster["point_count"]
+    lon = cluster["sum_lon"] / cluster["point_count"]
+    return Stop(
+        lat=lat,
+        lon=lon,
+        start_tst=int(cluster["start_tst"]),
+        end_tst=effective_end,
+        start_time=fmt_time(int(cluster["start_tst"])),
+        end_time=fmt_time(effective_end),
+        duration_seconds=duration,
+        duration_minutes=duration // 60,
+        points=int(cluster["point_count"]),
+    )
+
+
 def save_stop_cluster(
     cluster: dict[str, Any] | None,
     stops: list[dict[str, Any]],
     exit_tst: int | None = None,
 ) -> None:
-    if not cluster or cluster.get("point_count", 0) <= 1:
-        return
     if len(stops) >= config.MAX_STOPS:
         return
 
-    effective_end = int(exit_tst or cluster["end_tst"])
-    duration = effective_end - int(cluster["start_tst"])
-    if duration < config.STOP_MIN_SECONDS:
-        return
-
-    lat = cluster["sum_lat"] / cluster["point_count"]
-    lon = cluster["sum_lon"] / cluster["point_count"]
-    stops.append(
-        {
-            "lat": lat,
-            "lon": lon,
-            "start_tst": int(cluster["start_tst"]),
-            "end_tst": effective_end,
-            "start_time": fmt_time(int(cluster["start_tst"])),
-            "end_time": fmt_time(effective_end),
-            "duration_seconds": duration,
-            "duration_minutes": duration // 60,
-            "points": int(cluster["point_count"]),
-        }
-    )
+    stop = stop_from_cluster(cluster, exit_tst)
+    if stop is not None:
+        stops.append(stop.as_dict())
 
 
 def process_stop_detection(

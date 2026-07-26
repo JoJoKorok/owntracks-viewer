@@ -6,6 +6,7 @@ import unittest
 from unittest.mock import patch
 
 from owntracks_viewer import history_search
+from owntracks_viewer.models import Stop
 
 
 def point(
@@ -83,6 +84,29 @@ class SaveStopTests(unittest.TestCase):
         self.assertEqual(saved["duration_seconds"], 1_000)
         self.assertEqual(saved["duration_minutes"], 16)
         self.assertEqual(saved["points"], 2)
+
+    @patch.object(history_search.config, "STOP_MIN_SECONDS", 900)
+    def test_cluster_boundary_builds_typed_stop_with_legacy_shape(self) -> None:
+        cluster = history_search.start_stop_cluster(point(100, 10.0, 20.0))
+        history_search.add_to_stop_cluster(cluster, point(200, 12.0, 24.0))
+
+        stop = history_search.stop_from_cluster(cluster, exit_tst=1_100)
+
+        self.assertIsInstance(stop, Stop)
+        self.assertEqual(
+            stop.as_dict(),
+            {
+                "lat": 11.0,
+                "lon": 22.0,
+                "start_tst": 100,
+                "end_tst": 1_100,
+                "start_time": "1970-01-01 00:01:40 UTC",
+                "end_time": "1970-01-01 00:18:20 UTC",
+                "duration_seconds": 1_000,
+                "duration_minutes": 16,
+                "points": 2,
+            },
+        )
 
     @patch.object(history_search.config, "STOP_MIN_SECONDS", 0)
     @patch.object(history_search.config, "MAX_STOPS", 1)
