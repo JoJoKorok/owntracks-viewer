@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import json
 import unittest
 from datetime import timezone
 from unittest.mock import patch
 
 from owntracks_viewer import history_search
+from owntracks_viewer.models import LocationEvent
 
 
 class PayloadParsingTests(unittest.TestCase):
@@ -27,6 +29,65 @@ class PayloadParsingTests(unittest.TestCase):
         for payload in ("not-json", 42, None, ["location"]):
             with self.subTest(payload=payload):
                 self.assertEqual(history_search.parse_payload({"payload": payload}), {})
+
+
+class LocationEventParsingTests(unittest.TestCase):
+    def test_parses_valid_location_without_changing_point_shape(self) -> None:
+        record = {
+            "topic": "owntracks/alice/phone",
+            "payload": json.dumps(
+                {
+                    "_type": "location",
+                    "lat": 38.9,
+                    "lon": -77.0,
+                    "tst": 1_700_000_000,
+                    "acc": 8,
+                    "batt": 80,
+                    "conn": "w",
+                    "m": 3,
+                }
+            ),
+        }
+
+        event = history_search.parse_location_event(record)
+
+        self.assertIsInstance(event, LocationEvent)
+        self.assertEqual(event.device_key, "alice/phone")
+        self.assertEqual(
+            event.as_point(),
+            {
+                "lat": 38.9,
+                "lon": -77.0,
+                "tst": 1_700_000_000,
+                "time": "2023-11-14 22:13:20 UTC",
+                "acc": 8,
+                "batt": 80,
+                "conn": "w",
+                "mode": 3,
+            },
+        )
+
+    def test_rejects_non_location_and_incomplete_records(self) -> None:
+        records = (
+            {"topic": "owntracks/a/b", "payload": {"_type": "lwt"}},
+            {
+                "topic": "owntracks/a/b",
+                "payload": {"_type": "location", "lat": 1, "tst": 2},
+            },
+            {
+                "topic": "owntracks/a/b",
+                "payload": {
+                    "_type": "location",
+                    "lat": 1,
+                    "lon": 2,
+                    "tst": "2",
+                },
+            },
+        )
+
+        for record in records:
+            with self.subTest(record=record):
+                self.assertIsNone(history_search.parse_location_event(record))
 
 
 class TopicAndTimeParsingTests(unittest.TestCase):

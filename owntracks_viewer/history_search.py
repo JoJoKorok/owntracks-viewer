@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from . import config
+from .models import LocationEvent
 
 
 def open_log(path: Path):
@@ -62,6 +63,33 @@ def files_for_range(start: datetime, end: datetime) -> list[Path]:
 
 def fmt_time(tst: int) -> str:
     return datetime.fromtimestamp(tst, tz=timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+
+
+def parse_location_event(record: dict[str, Any]) -> LocationEvent | None:
+    """Parse a valid OwnTracks location record into the domain model."""
+    payload = parse_payload(record)
+    if payload.get("_type") != "location":
+        return None
+
+    tst = payload.get("tst")
+    lat = payload.get("lat")
+    lon = payload.get("lon")
+    if not isinstance(tst, int) or lat is None or lon is None:
+        return None
+
+    user, device = extract_user_device(record.get("topic", ""))
+    return LocationEvent(
+        user=user,
+        device=device,
+        lat=lat,
+        lon=lon,
+        tst=tst,
+        time=fmt_time(tst),
+        acc=payload.get("acc"),
+        batt=payload.get("batt"),
+        conn=payload.get("conn"),
+        mode=payload.get("m"),
+    )
 
 
 def simple_distance_m(a: dict[str, Any], b: dict[str, Any]) -> float:
@@ -215,32 +243,14 @@ def run_search(device: str, start_text: str, end_text: str, job: str | None = No
                     except Exception:
                         continue
 
-                    user, record_device = extract_user_device(record.get("topic", ""))
-                    if f"{user}/{record_device}" != device:
+                    event = parse_location_event(record)
+                    if event is None or event.device_key != device:
                         continue
 
-                    payload = parse_payload(record)
-                    if payload.get("_type") != "location":
+                    if not (start_epoch <= event.tst <= end_epoch):
                         continue
 
-                    tst = payload.get("tst")
-                    if not isinstance(tst, int) or not (start_epoch <= tst <= end_epoch):
-                        continue
-
-                    lat, lon = payload.get("lat"), payload.get("lon")
-                    if lat is None or lon is None:
-                        continue
-
-                    point = {
-                        "lat": lat,
-                        "lon": lon,
-                        "tst": tst,
-                        "time": fmt_time(tst),
-                        "acc": payload.get("acc"),
-                        "batt": payload.get("batt"),
-                        "conn": payload.get("conn"),
-                        "mode": payload.get("m"),
-                    }
+                    point = event.as_point()
 
                     stop_cluster = process_stop_detection(stop_cluster, point, stops)
 
